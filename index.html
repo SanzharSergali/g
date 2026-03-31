@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>FrindTiers Professional Hub</title>
+    <style>
+        :root { --primary: #007bff; --bg: #0b0b0b; --card: #161616; --accent: #00f2ff; --gold: #ffcc00; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: white; margin: 0; padding: 20px; }
+        .container { max-width: 1000px; margin: 0 auto; }
+        
+        header { text-align: center; margin-bottom: 30px; border-bottom: 2px solid var(--card); padding-bottom: 20px; }
+        h1 { margin: 0; color: var(--accent); text-transform: uppercase; letter-spacing: 2px; }
+        
+        /* Панель управления */
+        .admin-box { background: var(--card); padding: 20px; border-radius: 12px; display: flex; gap: 10px; margin-bottom: 30px; border: 1px solid #333; box-shadow: 0 4px 15px rgba(0,0,0,0.5); flex-wrap: wrap; }
+        .admin-box input, .admin-box select { flex: 1; min-width: 150px; padding: 12px; border-radius: 6px; border: 1px solid #444; background: #000; color: white; outline: none; }
+        .add-btn { background: var(--primary); color: white; border: none; padding: 12px 25px; border-radius: 6px; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        .add-btn:hover { background: #0056b3; transform: translateY(-1px); }
+
+        /* Вкладки */
+        .tabs { display: flex; justify-content: center; gap: 10px; margin-bottom: 25px; flex-wrap: wrap; }
+        .tab-btn { padding: 12px 20px; border: none; background: var(--card); color: #777; cursor: pointer; border-radius: 8px; font-weight: bold; transition: 0.3s; }
+        .tab-btn.active { background: var(--primary); color: white; box-shadow: 0 0 20px rgba(0, 123, 255, 0.4); }
+        .tab-btn.total-tab { border: 1px solid var(--gold); color: var(--gold); }
+        .tab-btn.total-tab.active { background: var(--gold); color: black; }
+
+        /* Список игроков */
+        .player-card { display: flex; align-items: center; padding: 15px 25px; background: var(--card); border-radius: 10px; margin-bottom: 12px; border-left: 6px solid #444; }
+        .tier-HT1 { border-left-color: #ff3333; }
+        .tier-LT1 { border-left-color: #ffaa00; }
+        .tier-T2 { border-left-color: #00e676; }
+        
+        .rank { font-size: 1.4em; font-weight: 900; width: 50px; color: #444; }
+        .info { flex-grow: 1; display: flex; flex-direction: column; gap: 5px; }
+        .name-row { display: flex; align-items: center; gap: 10px; }
+        .global-tier { font-size: 0.7em; background: rgba(255,255,255,0.1); padding: 2px 8px; border-radius: 4px; color: #aaa; }
+        
+        /* Виджеты категорий в общем топе */
+        .category-badges { display: flex; gap: 15px; margin-top: 5px; }
+        .badge { font-size: 0.65em; display: flex; flex-direction: column; align-items: center; background: rgba(0,0,0,0.3); padding: 5px; border-radius: 5px; min-width: 45px; }
+        .badge .b-tier { font-weight: bold; margin-top: 2px; }
+        .b-ht1 { color: #ff3333; }
+        .b-lt1 { color: #ffaa00; }
+        .b-t2 { color: #00e676; }
+        .b-none { color: #444; }
+
+        .score-display { text-align: right; }
+        .score-val { font-size: 1.3em; font-weight: bold; color: var(--gold); display: block; }
+        .del-btn { background: none; border: none; color: #333; cursor: pointer; margin-left: 15px; font-size: 1.2em; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header><h1>MCTiers PvP Global</h1></header>
+
+    <div class="admin-box">
+        <select id="pCategory">
+            <option value="sword">⚔️ Sword</option>
+            <option value="mace">🔨 Mace</option>
+            <option value="axe">🪓 Axe</option>
+            <option value="crystal">💎 Crystal</option>
+        </select>
+        <input type="text" id="pName" placeholder="Никнейм">
+        <input type="number" id="pScore" placeholder="Очки">
+        <button class="add-btn" onclick="savePlayer()">СОХРАНИТЬ</button>
+    </div>
+
+    <div class="tabs">
+        <button id="btn-total" class="tab-btn total-tab active" onclick="switchTab('total')">⭐ ОБЩИЙ ТОП</button>
+        <button id="btn-sword" class="tab-btn" onclick="switchTab('sword')">⚔️ SWORD</button>
+        <button id="btn-mace" class="tab-btn" onclick="switchTab('mace')">🔨 MACE</button>
+        <button id="btn-axe" class="tab-btn" onclick="switchTab('axe')">🪓 AXE</button>
+        <button id="btn-crystal" class="tab-btn" onclick="switchTab('crystal')">💎 CRYSTAL</button>
+    </div>
+
+    <div id="leaderboard"></div>
+</div>
+
+<script>
+    let currentTab = 'total';
+    let db = JSON.parse(localStorage.getItem('mctiers_v4')) || {
+        sword: [], mace: [], axe: [], crystal: []
+    };
+
+    // Помощник для определения тира по индексу
+    function calculateTierInfo(index) {
+        if (index < 2) return { label: "HT1", class: "tier-HT1", bClass: "b-ht1" };
+        if (index < 5) return { label: "LT1", class: "tier-LT1", bClass: "b-lt1" };
+        return { label: "T2", class: "tier-T2", bClass: "b-t2" };
+    }
+
+    // Узнать тир игрока в конкретной категории
+    function getPlayerTierInCategory(name, catId) {
+        let players = [...db[catId]].sort((a, b) => b.score - a.score);
+        let idx = players.findIndex(p => p.name.toLowerCase() === name.toLowerCase());
+        if (idx === -1) return { label: "—", bClass: "b-none" };
+        return calculateTierInfo(idx);
+    }
+
+    function switchTab(tabId) {
+        currentTab = tabId;
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById('btn-' + tabId).classList.add('active');
+        render();
+    }
+
+    function render() {
+        const list = document.getElementById('leaderboard');
+        list.innerHTML = "";
+        
+        let displayList = [];
+        if (currentTab === 'total') {
+            let totals = {};
+            for (let cat in db) {
+                db[cat].forEach(p => {
+                    totals[p.name] = (totals[p.name] || 0) + p.score;
+                });
+            }
+            displayList = Object.keys(totals).map(n => ({ name: n, score: totals[n] }));
+        } else {
+            displayList = [...db[currentTab]];
+        }
+
+        displayList.sort((a, b) => b.score - a.score);
+
+        displayList.forEach((p, i) => {
+            const globalTier = calculateTierInfo(i);
+            const card = document.createElement('div');
+            card.className = `player-card ${globalTier.class}`;
+
+            // Если мы в ОБЩЕМ топе, добавляем бейджи по всем категориям
+            let badgesHtml = "";
+            if (currentTab === 'total') {
+                const cats = [
+                    { id: 'sword', icon: '⚔️' },
+                    { id: 'mace', icon: '🔨' },
+                    { id: 'axe', icon: '🪓' },
+                    { id: 'crystal', icon: '💎' }
+                ];
+                badgesHtml = `<div class="category-badges">`;
+                cats.forEach(c => {
+                    let t = getPlayerTierInCategory(p.name, c.id);
+                    badgesHtml += `<div class="badge"><span>${c.icon}</span><span class="b-tier ${t.bClass}">${t.label}</span></div>`;
+                });
+                badgesHtml += `</div>`;
+            }
+
+            card.innerHTML = `
+                <div class="rank">#${i+1}</div>
+                <div class="info">
+                    <div class="name-row">
+                        <strong>${p.name}</strong> 
+                        <span class="global-tier">${currentTab === 'total' ? 'OVERALL' : currentTab.toUpperCase()}</span>
+                    </div>
+                    ${badgesHtml}
+                </div>
+                <div class="score-display">
+                    <span class="score-val">${p.score}</span>
+                    <span style="font-size: 0.6em; color: #555;">PTS</span>
+                </div>
+                ${currentTab !== 'total' ? `<button class="del-btn" onclick="deletePlayer('${p.name}')">🗑️</button>` : ''}
+            `;
+            list.appendChild(card);
+        });
+
+        localStorage.setItem('mctiers_v4', JSON.stringify(db));
+    }
+
+    function savePlayer() {
+        const cat = document.getElementById('pCategory').value;
+        const name = document.getElementById('pName').value.trim();
+        const score = parseInt(document.getElementById('pScore').value);
+        if (!name || isNaN(score)) return alert("Введите данные!");
+
+        let exist = db[cat].find(x => x.name.toLowerCase() === name.toLowerCase());
+        if (exist) exist.score = score; else db[cat].push({ name, score });
+
+        document.getElementById('pName').value = "";
+        document.getElementById('pScore').value = "";
+        render();
+    }
+
+    function deletePlayer(name) {
+        if (confirm(`Удалить ${name} из ${currentTab.toUpperCase()}?`)) {
+            db[currentTab] = db[currentTab].filter(x => x.name !== name);
+            render();
+        }
+    }
+
+    render();
+</script>
+
+</body>
+</html>
